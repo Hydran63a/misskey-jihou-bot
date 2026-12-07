@@ -57,6 +57,9 @@ module.exports = {
   // botが話しかける相手の呼び名（空なら名前を呼ばない）
   OWNER_NAME: optional("OWNER_NAME"),
 
+  // 「おはよう」「おやすみ」のメンションに返事をして、起床・就寝時刻を記録する
+  GREETING_REPLY: bool("GREETING_REPLY", false),
+
   // 使用するキャラクター（characters/ 内のフォルダ名、またはフォルダへのパス）
   CHARACTER: optional("CHARACTER", "koyomi"),
 

@@ -42,6 +42,66 @@ function readJson(dir, file) {
   }
 }
 
+const SEASONS = ["春", "夏", "秋", "冬"];
+
+// 話題の候補を { text, seasons, hours } の形に揃え、書き間違いがあれば止める
+// 例："夕焼けの色" または { "text": "夕焼けの色", "seasons": ["秋", "冬"], "hours": [16, 17] }
+function normalizeTopics(topics, dir) {
+  const file = path.join(dir, "character.json");
+  const result = {};
+
+  for (const [band, list] of Object.entries(topics)) {
+    result[band] = (list || []).map(item => {
+      const topic = typeof item === "string" ? { text: item } : item;
+
+      if (!topic?.text) {
+        throw new Error(`${file} の topics.${band} に text のない話題があります`);
+      }
+
+      const wrongSeason = (topic.seasons || []).find(season => !SEASONS.includes(season));
+      if (wrongSeason) {
+        throw new Error(`${file} の話題「${topic.text}」の季節「${wrongSeason}」が不正です（${SEASONS.join("・")}のどれか）`);
+      }
+
+      return topic;
+    });
+  }
+
+  return result;
+}
+
+const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
+const MMDD_PATTERN = /^\d{2}-\d{2}$/;
+
+// dayPlans の書き間違いがあれば止める
+function validateDayPlans(dayPlans, dir) {
+  const file = path.join(dir, "character.json");
+
+  for (const entry of dayPlans) {
+    const label = entry.label || "（labelなし）";
+
+    for (const day of entry.when?.days || []) {
+      if (!WEEKDAYS.includes(day)) {
+        throw new Error(`${file} の dayPlans「${label}」の曜日「${day}」が不正です（${WEEKDAYS.join("・")}のどれか）`);
+      }
+    }
+
+    for (const range of entry.when?.dates || []) {
+      if (!Array.isArray(range) || range.length !== 2 || !range.every(d => MMDD_PATTERN.test(d))) {
+        throw new Error(`${file} の dayPlans「${label}」の期間 ${JSON.stringify(range)} が不正です（例：["07-20", "08-31"]）`);
+      }
+    }
+
+    for (const plan of entry.plans || []) {
+      if (!plan.name || !plan.rule) {
+        throw new Error(`${file} の dayPlans「${label}」に name か rule のない予定があります`);
+      }
+    }
+  }
+
+  return dayPlans;
+}
+
 function loadCharacter() {
   const dir = resolveCharacterDir(CHARACTER);
   const profile = readJson(dir, "character.json");
@@ -76,7 +136,12 @@ function loadCharacter() {
       ? profile.mealStyles
       : ["和食", "洋食", "中華"],
     // 時間帯ごとの話題の候補（morning / daytime / evening / night）
-    topics: profile.topics || {},
+    // 文字列は { text } に揃える。seasons・hours があれば、その季節・時刻だけ選ばれる
+    topics: normalizeTopics(profile.topics || {}, dir),
+    // 時刻ごとの過ごし方のルール（例：19時以降は家にいるので学校の話をしない）
+    timeRules: Array.isArray(profile.timeRules) ? profile.timeRules : [],
+    // 休日や長期休みの予定（lib/schedule.js）
+    dayPlans: validateDayPlans(profile.dayPlans || [], dir),
     fallbacks,
     // 人格プロンプトは編集をすぐ反映できるよう毎回読み込む
     getPersonality: () => readText(dir, "personality.txt")
@@ -90,7 +155,21 @@ function formatHourlyHeader(time) {
   return character.hourlyHeader.replaceAll("{time}", time);
 }
 
+// hour（0〜23）が from〜to 時の範囲に入るか（23時〜4時のように日付をまたぐ範囲にも対応）
+function inHourRange(hour, from, to) {
+  return from <= to
+    ? hour >= from && hour <= to
+    : hour >= from || hour <= to;
+}
+
+// その時刻に当てはまる timeRules
+// 例：{ "from": 19, "to": 4, "rule": "家で過ごしている", "avoidWords": ["学校", "部室"] }
+function getActiveTimeRules(hour) {
+  return character.timeRules.filter(rule => inHourRange(hour, rule.from, rule.to));
+}
+
 module.exports = {
   character,
-  formatHourlyHeader
+  formatHourlyHeader,
+  getActiveTimeRules
 };

@@ -5,7 +5,8 @@ const cron = require("node-cron");
 const {
   TIMEZONE,
   GEMINI_MODEL,
-  REMINDER_TARGET
+  REMINDER_TARGET,
+  GREETING_REPLY
 } = require("./config");
 const { character } = require("./character");
 const { postHourly } = require("./posts/hourly");
@@ -36,6 +37,14 @@ for (const hour of REMINDER_HOURS) {
   schedule(`0 ${hour} * * *`, `${hour}時リマインダー`, () => postReminder(hour));
 }
 
+// 「おはよう」「おやすみ」への返事（GREETING_REPLY=true のときだけ）
+if (GREETING_REPLY) {
+  const { connectMainStream } = require("./lib/stream");
+  const { handleMention, loadMyUserId } = require("./posts/greeting");
+
+  loadMyUserId().then(() => connectMainStream(handleMention));
+}
+
 process.on("unhandledRejection", error => {
   console.error("未処理のエラー:", error);
 });
@@ -49,3 +58,4 @@ console.log(`今日は何の日：${pad(ANNIVERSARY_HOUR)}`);
 console.log(`夜のリマインダー：${REMINDER_HOURS.map(pad).join(" / ")}`);
 console.log(`リマインダー宛先：${REMINDER_TARGET || "（メンションなし）"}`);
 console.log(`タイムゾーン：${TIMEZONE}`);
+console.log(`おはよう・おやすみへの返事：${GREETING_REPLY ? "有効" : "無効"}`);

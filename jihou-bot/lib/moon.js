@@ -70,6 +70,24 @@ function getMoon(date) {
   };
 }
 
+// その時刻に月が空に出ているか（おおよその計算）
+// 月が南の空に来る時刻は、およそ「12時 ＋ 離角 ÷ 15」時（満月なら0時、上弦なら18時）。
+// そこから前後6時間ほどは空に出ている。新月の前後は細すぎて見えないので false。
+function isMoonVisible(dateKey, hour) {
+  const { elongation } = getMoon(jstDate(dateKey, hour));
+
+  if (elongation < 20 || elongation > 340) return false;
+
+  // 昼間（7〜16時）は空が明るいので、半月より細い月は見えないものとする
+  if (hour >= 7 && hour <= 16 && (elongation < 80 || elongation > 280)) return false;
+
+  const transitHour = (12 + elongation / 15) % 24;
+  const diff = Math.abs(hour - transitHour);
+  const hoursFromTransit = Math.min(diff, 24 - diff);
+
+  return hoursFromTransit < 5.5;
+}
+
 // プロンプトに渡す文章
 function formatMoon(dateKey, hour) {
   const moon = getMoon(jstDate(dateKey, hour));
@@ -108,6 +126,7 @@ function checkMoonText(text, dateKey, hour, allowMoon) {
 module.exports = {
   moonLongitude,
   getMoon,
+  isMoonVisible,
   formatMoon,
   checkMoonText
 };

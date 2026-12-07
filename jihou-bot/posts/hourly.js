@@ -1,10 +1,11 @@
 // 毎時の時報
 
 const { TIMEZONE } = require("../config");
-const { character, formatHourlyHeader } = require("../character");
+const { character, formatHourlyHeader, getActiveTimeRules } = require("../character");
 const { getNow, getTimeBand } = require("../lib/time");
 const { checkCalendarText } = require("../lib/calendar");
-const { checkMoonText } = require("../lib/moon");
+const { checkMoonText, isMoonVisible } = require("../lib/moon");
+const { getDayPlan } = require("../lib/schedule");
 const { generateText } = require("../ai/gemini");
 const { composePost, formatPreviousPosts } = require("../ai/compose");
 const {
@@ -60,7 +61,11 @@ function pickMealStyle() {
 
 // 献立を1つ生成して記録する（失敗したら null）
 async function generateMeal(now, slot) {
-  const style = pickMealStyle();
+  // 出かけている最中なら、出かけ先での食事にする（例：ファストフード）
+  const dayPlan = getDayPlan(now);
+  const style = dayPlan?.phase === "during" && dayPlan.plan.mealStyle
+    ? dayPlan.plan.mealStyle
+    : pickMealStyle();
   const recentDishes = getRecentDishes();
   const avoid = recentDishes.filter(dish => !isStaple(dish));
 
@@ -136,11 +141,39 @@ async function getMealRule(now) {
 const recentTopics = [];
 const RECENT_TOPIC_LIMIT = 5;
 
-// 時間帯の候補から、最近使っていない話題をランダムに1つ選ぶ（候補がなければ null）
-function pickTopic(hour) {
-  const list = character.topics[getTimeBand(hour)];
+// 今の季節・時刻に選んでよい話題か
+// seasons・hours が書かれていなければ、いつでも選んでよい
+function isTopicAvailable(topic, now, avoidWords) {
+  if (topic.seasons && !topic.seasons.includes(now.season)) return false;
+  if (topic.hours && !topic.hours.includes(now.hour)) return false;
 
-  if (!Array.isArray(list) || list.length === 0) return null;
+  // 月の話題は、その時刻に月が空に出ているときだけ
+  if (topic.text.includes("月") && !isMoonVisible(now.dateKey, now.hour)) return false;
+
+  return !avoidWords.some(word => topic.text.includes(word));
+}
+
+// 時間帯の候補から、最近使っていない話題をランダムに1つ選ぶ（候補がなければ null）
+function pickTopic(now) {
+  const dayPlan = getDayPlan(now);
+
+  // timeRules と今日の予定の avoidWords を含む話題は、その時刻には選ばない
+  const avoidWords = [
+    ...getActiveTimeRules(now.hour).flatMap(rule => rule.avoidWords || []),
+    ...(dayPlan?.plan.avoidWords || [])
+  ];
+
+  // 出かけている最中は、その予定の話題から選ぶ
+  const planTopics = dayPlan?.phase === "during" ? dayPlan.plan.topics : null;
+  const source = planTopics?.length
+    ? planTopics.map(text => ({ text }))
+    : character.topics[getTimeBand(now.hour)] || [];
+
+  const list = source
+    .filter(topic => isTopicAvailable(topic, now, avoidWords))
+    .map(topic => topic.text);
+
+  if (list.length === 0) return null;
 
   const fresh = list.filter(topic => !recentTopics.includes(topic));
   const candidates = fresh.length > 0 ? fresh : list;
@@ -190,7 +223,7 @@ async function generateHourlyMessage(now, meal, previousPosts) {
     : "";
 
   // 献立がある時刻は献立が話題になるので、話題の候補は使わない
-  const topic = meal.hasMeal ? null : pickTopic(now.hour);
+  const topic = meal.hasMeal ? null : pickTopic(now);
   const topicRule = topic
     ? `・今回の話題は「${topic}」。この話題を中心にする\n`
     : "";
