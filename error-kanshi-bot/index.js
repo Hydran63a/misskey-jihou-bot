@@ -15,7 +15,12 @@ for (const name of ["MISSKEY_URL", "MISSKEY_TOKEN"]) {
   }
 }
 
-const MISSKEY_URL = process.env.MISSKEY_URL.trim().replace(/\/+$/, "");
+// https:// が抜けていたら補う（例：misskey.example.com → https://misskey.example.com）
+let MISSKEY_URL = process.env.MISSKEY_URL.trim().replace(/\/+$/, "");
+if (!/^https?:\/\//i.test(MISSKEY_URL)) {
+  console.warn(`環境変数 MISSKEY_URL に https:// がないので補いました（${MISSKEY_URL} → https://${MISSKEY_URL}）`);
+  MISSKEY_URL = `https://${MISSKEY_URL}`;
+}
 const MISSKEY_TOKEN = process.env.MISSKEY_TOKEN.trim();
 const NOTE_VISIBILITY = process.env.NOTE_VISIBILITY?.trim() || "public";
 const LOCAL_ONLY = ["1", "true", "yes", "on"].includes(

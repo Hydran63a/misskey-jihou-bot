@@ -44,9 +44,32 @@ function resolvePath(value) {
   return path.isAbsolute(value) ? value : path.resolve(__dirname, value);
 }
 
+// サーバーのアドレスを "https://example.com" の形に揃える
+// "example.com" のように https:// が抜けていたら補って、ログで知らせる
+function serverUrl(name) {
+  let value = required(name).replace(/\/+$/, "");
+
+  if (/^https?:?$/i.test(value)) {
+    throw new Error(`環境変数 ${name} にサーバーのアドレスがありません（例：https://misskey.example.com）`);
+  }
+
+  if (!/^https?:\/\//i.test(value)) {
+    console.warn(`環境変数 ${name} に https:// がないので補いました（${value} → https://${value}）。.env の書き方を確認してください`);
+    value = `https://${value}`;
+  }
+
+  try {
+    new URL(value);
+  } catch {
+    throw new Error(`環境変数 ${name} の「${value}」はアドレスとして正しくありません（例：https://misskey.example.com）`);
+  }
+
+  return value;
+}
+
 module.exports = {
   // Misskey
-  MISSKEY_URL: required("MISSKEY_URL").replace(/\/+$/, ""),
+  MISSKEY_URL: serverUrl("MISSKEY_URL"),
   MISSKEY_TOKEN: required("MISSKEY_TOKEN"),
   NOTE_VISIBILITY: optional("NOTE_VISIBILITY", "public"),
   LOCAL_ONLY: bool("LOCAL_ONLY", true),
