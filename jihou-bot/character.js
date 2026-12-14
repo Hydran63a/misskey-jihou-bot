@@ -102,6 +102,59 @@ function validateDayPlans(dayPlans, dir) {
   return dayPlans;
 }
 
+// when（days / dates / nth）の書き間違いがあれば止める
+function validateWhen(when, file, label) {
+  if (!when || typeof when !== "object") {
+    throw new Error(`${file} の「${label}」に when がありません（例：{ "dates": [["12-31", "12-31"]] }）`);
+  }
+
+  for (const day of when.days || []) {
+    if (!WEEKDAYS.includes(day)) {
+      throw new Error(`${file} の「${label}」の曜日「${day}」が不正です（${WEEKDAYS.join("・")}のどれか）`);
+    }
+  }
+
+  for (const range of when.dates || []) {
+    if (!Array.isArray(range) || range.length !== 2 || !range.every(d => MMDD_PATTERN.test(d))) {
+      throw new Error(`${file} の「${label}」の期間 ${JSON.stringify(range)} が不正です（例：["12-31", "12-31"]）`);
+    }
+  }
+
+  for (const nth of when.nth || []) {
+    const ok = Number.isInteger(nth.month) && nth.month >= 1 && nth.month <= 12
+      && WEEKDAYS.includes(nth.weekday)
+      && Number.isInteger(nth.n) && nth.n >= 1 && nth.n <= 5;
+
+    if (!ok) {
+      throw new Error(`${file} の「${label}」の nth ${JSON.stringify(nth)} が不正です（例：{ "month": 10, "weekday": "月", "n": 2 }）`);
+    }
+  }
+}
+
+// events の書き間違いがあれば止める
+function validateEvents(events, dir) {
+  const file = path.join(dir, "character.json");
+
+  for (const event of events) {
+    const label = event.name || "（nameなし）";
+
+    if (!event.name) throw new Error(`${file} の events に name のない行事があります`);
+    validateWhen(event.when, file, label);
+
+    if (!event.rule && !event.moments?.length) {
+      throw new Error(`${file} の行事「${label}」には rule か moments が必要です`);
+    }
+
+    for (const moment of event.moments || []) {
+      if (!Number.isInteger(moment.hour) || moment.hour < 0 || moment.hour > 23 || !moment.task) {
+        throw new Error(`${file} の行事「${label}」の moments ${JSON.stringify(moment)} が不正です（例：{ "hour": 23, "task": "除夜の鐘が聞こえる夜" }）`);
+      }
+    }
+  }
+
+  return events;
+}
+
 function loadCharacter() {
   const dir = resolveCharacterDir(CHARACTER);
   const profile = readJson(dir, "character.json");
@@ -142,6 +195,8 @@ function loadCharacter() {
     timeRules: Array.isArray(profile.timeRules) ? profile.timeRules : [],
     // 休日や長期休みの予定（lib/schedule.js）
     dayPlans: validateDayPlans(profile.dayPlans || [], dir),
+    // 季節の行事（lib/schedule.js）。行事の日は休日の予定より優先される
+    events: validateEvents(profile.events || [], dir),
     fallbacks,
     // 人格プロンプトは編集をすぐ反映できるよう毎回読み込む
     getPersonality: () => readText(dir, "personality.txt")

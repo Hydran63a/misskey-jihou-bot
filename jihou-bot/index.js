@@ -4,6 +4,7 @@ const cron = require("node-cron");
 
 const {
   TIMEZONE,
+  HOURLY_HOURS,
   GEMINI_MODEL,
   REMINDER_TARGET,
   GREETING_REPLY
@@ -13,8 +14,8 @@ const { postHourly } = require("./posts/hourly");
 const { ANNIVERSARY_HOUR } = require("./posts/anniversary");
 const { REMINDER_HOURS, postReminder } = require("./posts/reminder");
 
-// 時報を投稿する時刻（cron形式：毎日07:00〜23:00）
-const HOURLY_SCHEDULE = "0 7-23 * * *";
+// 時報を投稿する時刻（cron形式。.env の HOURLY_HOURS で決める。例："0 7,8,…,23 * * *"）
+const HOURLY_SCHEDULE = `0 ${HOURLY_HOURS.join(",")} * * *`;
 
 // 予期しないエラーでbotが止まらないようにする
 function schedule(expression, name, task) {
@@ -51,10 +52,26 @@ process.on("unhandledRejection", error => {
 
 const pad = hour => `${String(hour).padStart(2, "0")}:00`;
 
+// [7, 8, 9, 18, 19] → "07:00～09:00, 18:00～19:00"
+function formatHours(hours) {
+  if (hours.length === 24) return "24時間（毎時）";
+
+  const ranges = [];
+  for (const hour of hours) {
+    const last = ranges[ranges.length - 1];
+    if (last && last[1] === hour - 1) last[1] = hour;
+    else ranges.push([hour, hour]);
+  }
+
+  return ranges
+    .map(([from, to]) => (from === to ? pad(from) : `${pad(from)}～${pad(to)}`))
+    .join(", ");
+}
+
 console.log(`${character.name}のbotを起動しました！`);
 console.log(`キャラクター設定：${character.dir}`);
-console.log(`時報：07:00～23:00（${GEMINI_MODEL}）`);
-console.log(`今日は何の日：${pad(ANNIVERSARY_HOUR)}`);
+console.log(`時報：${formatHours(HOURLY_HOURS)}（${GEMINI_MODEL}）`);
+console.log(`今日は何の日：${pad(ANNIVERSARY_HOUR)}${HOURLY_HOURS.includes(ANNIVERSARY_HOUR) ? "" : "（時報の時刻に含まれないため投稿されません）"}`);
 console.log(`夜のリマインダー：${REMINDER_HOURS.map(pad).join(" / ")}`);
 console.log(`リマインダー宛先：${REMINDER_TARGET || "（メンションなし）"}`);
 console.log(`タイムゾーン：${TIMEZONE}`);

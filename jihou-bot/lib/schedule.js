@@ -1,4 +1,16 @@
-// その日の予定（character.json の dayPlans）
+// その日の予定（character.json の dayPlans）と季節の行事（events）
+//
+// 行事の例：
+// "events": [
+//   { "name": "運動会", "when": { "dates": [["10-10", "10-10"]] }, "from": 9, "to": 15,
+//     "rule": "学園の運動会に参加している", "topics": ["リレー", "応援合戦"], "mealStyle": "お弁当" },
+//   { "name": "大晦日", "when": { "dates": [["12-31", "12-31"]] },
+//     "moments": [{ "hour": 23, "task": "遠くから除夜の鐘が聞こえてくる大晦日の夜" }] },
+//   { "name": "スポーツの日", "when": { "nth": [{ "month": 10, "weekday": "月", "n": 2 }] },
+//     "rule": "祝日でお休み。家族と公園に出かけている" }
+// ]
+//   rule    : その日（from〜to 時）の過ごし方。休日の予定より優先される
+//   moments : その時刻だけの特別な時報
 //
 // 休日や長期休みなど、条件に合う日には予定の候補から1つを選ぶ。
 // 選び方は日付から決まる乱数なので、同じ日なら何度呼んでも（再起動しても）同じ予定になる。
@@ -26,11 +38,33 @@ function inDateRange(mmdd, [from, to]) {
     : mmdd >= from || mmdd <= to;
 }
 
-// when（days：曜日 / dates：期間）のどれかに当てはまるか
+// 「10月の第2月曜」のような日か
+// 例：{ "month": 10, "weekday": "月", "n": 2 }
+function matchesNth({ month, weekday, n }, now) {
+  const nowMonth = Number(now.mmdd.slice(0, 2));
+  const nowDay = Number(now.mmdd.slice(3));
+
+  return month === nowMonth && weekday === now.weekday && Math.ceil(nowDay / 7) === n;
+}
+
+// when（days：曜日 / dates：期間 / nth：第◯◯曜日）のどれかに当てはまるか
 function matchesWhen(when = {}, now) {
   const byDay = (when.days || []).includes(now.weekday);
   const byDate = (when.dates || []).some(range => inDateRange(now.mmdd, range));
-  return byDay || byDate;
+  const byNth = (when.nth || []).some(item => matchesNth(item, now));
+  return byDay || byDate || byNth;
+}
+
+// 今日の行事（character.json の events）。なければ null
+function findEvent(now, condition = () => true) {
+  return character.events.find(event => matchesWhen(event.when, now) && condition(event)) || null;
+}
+
+// 予定（行事を含む）の時刻から、今が前・最中・後のどれかを決める
+function getPhase(plan, hour) {
+  if (plan.from !== undefined && hour < plan.from) return "before";
+  if (plan.to !== undefined && hour > plan.to) return "after";
+  return "during";
 }
 
 // 文字列から決まった数を作る（同じ日付なら同じ数になる）
@@ -60,17 +94,33 @@ function choosePlan(plans, seed) {
 
 // 今日の予定と、今がその前・最中・後のどれかを返す（予定のない日は null）
 //   phase: "before"（出かける前）/ "during"（最中）/ "after"（帰ったあと）
+// rule のある行事（events）がある日は、休日の予定（dayPlans）より行事を優先する
 function getDayPlan(now) {
+  const event = findEvent(now, item => item.rule);
+
+  if (event) {
+    return { label: `「${event.name}」の日`, plan: event, phase: getPhase(event, now.hour) };
+  }
+
   const entry = character.dayPlans.find(item => matchesWhen(item.when, now));
   if (!entry || !entry.plans?.length) return null;
 
   const plan = choosePlan(entry.plans, `${character.name}:${now.dateKey}`);
 
-  let phase = "during";
-  if (plan.from !== undefined && now.hour < plan.from) phase = "before";
-  if (plan.to !== undefined && now.hour > plan.to) phase = "after";
+  return { label: entry.label, plan, phase: getPhase(plan, now.hour) };
+}
 
-  return { label: entry.label, plan, phase };
+// 今の時刻だけの特別な時報（行事の moments）。なければ null
+// 例：大晦日 23時の除夜の鐘 / 元日 0時の新年のあいさつ
+function getMoment(now) {
+  for (const event of character.events) {
+    if (!matchesWhen(event.when, now)) continue;
+
+    const moment = (event.moments || []).find(item => item.hour === now.hour);
+    if (moment) return { name: event.name, task: moment.task };
+  }
+
+  return null;
 }
 
 // プロンプトに渡す文章（行の配列）
@@ -97,5 +147,6 @@ function formatDayPlan(dayPlan, now) {
 
 module.exports = {
   getDayPlan,
+  getMoment,
   formatDayPlan
 };

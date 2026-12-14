@@ -39,6 +39,31 @@ function timezone(name, defaultValue) {
   return value;
 }
 
+// 時刻の範囲を時刻の配列にする
+// 例："7-23" → [7, 8, …, 23] / "0-23" → 24時間 / "22-2" → [0, 1, 2, 22, 23] / "7-12,18-23"
+function hourList(name, defaultValue) {
+  const value = optional(name, defaultValue);
+  const hours = new Set();
+
+  for (const part of value.split(",")) {
+    const match = part.trim().match(/^(\d{1,2})(?:-(\d{1,2}))?$/);
+    const from = match && Number(match[1]);
+    const to = match && Number(match[2] ?? match[1]);
+
+    if (!match || from > 23 || to > 23) {
+      throw new Error(`環境変数 ${name} の「${value}」が不正です（例：7-23、0-23、7-12,18-23）`);
+    }
+
+    // 22-2 のように日付をまたぐ範囲にも対応する
+    for (let hour = from; ; hour = (hour + 1) % 24) {
+      hours.add(hour);
+      if (hour === to) break;
+    }
+  }
+
+  return [...hours].sort((a, b) => a - b);
+}
+
 // 相対パスはこのbotのフォルダを基準に解決する
 function resolvePath(value) {
   return path.isAbsolute(value) ? value : path.resolve(__dirname, value);
@@ -85,6 +110,9 @@ module.exports = {
 
   // 使用するキャラクター（characters/ 内のフォルダ名、またはフォルダへのパス）
   CHARACTER: optional("CHARACTER", "koyomi"),
+
+  // 時報を投稿する時刻（既定は 7〜23時。24時間なら "0-23"）
+  HOURLY_HOURS: hourList("HOURLY_HOURS", "7-23"),
 
   // 時報のタイムゾーン（IANA形式）
   TIMEZONE: timezone("TIMEZONE", "Asia/Tokyo"),

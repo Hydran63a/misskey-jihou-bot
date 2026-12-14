@@ -5,7 +5,7 @@ const { character, formatHourlyHeader, getActiveTimeRules } = require("../charac
 const { getNow, getTimeBand } = require("../lib/time");
 const { checkCalendarText } = require("../lib/calendar");
 const { checkMoonText, isMoonVisible } = require("../lib/moon");
-const { getDayPlan } = require("../lib/schedule");
+const { getDayPlan, getMoment } = require("../lib/schedule");
 const { generateText } = require("../ai/gemini");
 const { composePost, formatPreviousPosts } = require("../ai/compose");
 const {
@@ -222,12 +222,17 @@ async function generateHourlyMessage(now, meal, previousPosts) {
     ? `・${character.hourlyMotif}\n`
     : "";
 
+  // 行事の特別な時報（例：除夜の鐘）なら、それを話題にする
   // 献立がある時刻は献立が話題になるので、話題の候補は使わない
-  const topic = meal.hasMeal ? null : pickTopic(now);
-  const topicRule = topic
-    ? `・今回の話題は「${topic}」。この話題を中心にする\n`
-    : "";
+  const moment = getMoment(now);
+  const topic = moment || meal.hasMeal ? null : pickTopic(now);
+  const topicRule = moment
+    ? `・今回は「${moment.name}」の特別な時報：${moment.task}。この内容を中心にする\n`
+    : topic
+      ? `・今回の話題は「${topic}」。この話題を中心にする\n`
+      : "";
 
+  if (moment) console.log(`hourly: 特別な時報「${moment.name}」`);
   if (topic) console.log(`hourly: 今回の話題「${topic}」`);
 
   // 気遣いの一言を入れるかどうかは、AI任せにせずコードで決める
@@ -303,7 +308,8 @@ async function postHourly() {
   let message = null;
 
   try {
-    if (now.hour === ANNIVERSARY_HOUR) {
+    // 行事の特別な時報がある時刻は、記念日紹介より行事を優先する
+    if (now.hour === ANNIVERSARY_HOUR && !getMoment(now)) {
       console.log(`${now.time}：記念日紹介を生成します`);
       message = await tryAnniversary(now);
 
