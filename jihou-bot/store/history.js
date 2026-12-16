@@ -17,7 +17,7 @@ const LIMITS = {
 };
 const DEFAULT_LIMIT = 30;
 
-// この値以上の類似度なら「似ている」と判定する
+// この値以上の類似度なら「似ている」と判定する（generateUnique の options で変更できる）
 const SIMILARITY_THRESHOLD = 0.45;
 
 function loadHistory() {
@@ -66,20 +66,17 @@ function similarity(textA, textB) {
   return (2 * common) / (a.size + b.size);
 }
 
-// 過去の文章と類似していれば、その履歴を返す
-function findSimilar(category, text) {
-  for (const entry of getHistory(category)) {
-    const score = similarity(text, entry.text);
+// 過去の文章のうち、一番似ているものとその類似度を返す
+// recent: 比べる件数（新しいものから。省略時はすべて）
+function findMostSimilar(category, text, recent = Infinity) {
+  let most = { score: 0, entry: null };
 
-    if (score >= SIMILARITY_THRESHOLD) {
-      console.log(`類似判定: ${category}（類似度 ${score.toFixed(3)}）`);
-      console.log(`  生成文: ${text}`);
-      console.log(`  履歴  : ${entry.text}`);
-      return entry;
-    }
+  for (const entry of getHistory(category).slice(-recent)) {
+    const score = similarity(text, entry.text);
+    if (score > most.score) most = { score, entry };
   }
 
-  return null;
+  return most;
 }
 
 // 投稿成功後に履歴へ保存
@@ -96,7 +93,8 @@ function saveHistory(category, text) {
 }
 
 module.exports = {
+  SIMILARITY_THRESHOLD,
   getHistory,
-  findSimilar,
+  findMostSimilar,
   saveHistory
 };

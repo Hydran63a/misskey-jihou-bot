@@ -5,7 +5,7 @@ const { character, formatHourlyHeader, getActiveTimeRules } = require("../charac
 const { getNow, getTimeBand } = require("../lib/time");
 const { checkCalendarText } = require("../lib/calendar");
 const { checkMoonText, isMoonVisible } = require("../lib/moon");
-const { getDayPlan, getMoment } = require("../lib/schedule");
+const { getDayPlan, getMoment, getMealPlan } = require("../lib/schedule");
 const { generateText } = require("../ai/gemini");
 const { composePost, formatPreviousPosts } = require("../ai/compose");
 const {
@@ -59,13 +59,37 @@ function pickMealStyle() {
   return lastMealStyle;
 }
 
-// 献立を1つ生成して記録する（失敗したら null）
-async function generateMeal(now, slot) {
+// 前回選んだ mealPlans の食べ方
+let lastMealPlace = null;
+
+// 今回の食事の決め方を選ぶ
+//   style: 献立のジャンルや内容 / place: 食べる場所・食べ方（決まっていなければ null）
+function chooseMeal(now, slot) {
   // 出かけている最中なら、出かけ先での食事にする（例：ファストフード）
   const dayPlan = getDayPlan(now);
-  const style = dayPlan?.phase === "during" && dayPlan.plan.mealStyle
-    ? dayPlan.plan.mealStyle
-    : pickMealStyle();
+
+  if (dayPlan?.phase === "during" && dayPlan.plan.mealStyle) {
+    return { style: dayPlan.plan.mealStyle, place: dayPlan.plan.mealStyle };
+  }
+
+  // 曜日で決まっている食事（例：平日の昼は学校の食堂・お弁当・購買）
+  const mealPlan = getMealPlan(now, slot.name);
+
+  if (mealPlan) {
+    const others = mealPlan.styles.filter(item => item.name !== lastMealPlace);
+    const candidates = others.length > 0 ? others : mealPlan.styles;
+    const picked = candidates[Math.floor(Math.random() * candidates.length)];
+
+    lastMealPlace = picked.name;
+    return { style: `${picked.name}：${picked.menu}`, place: picked.name };
+  }
+
+  return { style: pickMealStyle(), place: null };
+}
+
+// 献立を1つ生成して記録する（失敗したら null）
+async function generateMeal(now, slot) {
+  const { style, place } = chooseMeal(now, slot);
   const recentDishes = getRecentDishes();
   const avoid = recentDishes.filter(dish => !isStaple(dish));
 
@@ -105,7 +129,7 @@ ${avoidRule}`);
 
     saveMeal(now.dateKey, slot.name, lastMeal);
     console.log(`${slot.name}: 献立「${lastMeal}」（${style}）`);
-    return lastMeal;
+    return { menu: lastMeal, place };
 
   } catch (error) {
     console.error(`${slot.name}: 献立生成失敗:`, error.message);
@@ -130,7 +154,8 @@ async function getMealRule(now) {
   return {
     hasMeal: true,
     rule: `【食事に関するルール】
-・今は${slot.name}の時間で、今日の${slot.name}は「${meal}」
+・今は${slot.name}の時間で、今日の${slot.name}は「${meal.menu}」${meal.place ? `
+・食べる場所・食べ方：${meal.place}` : ""}
 ・${character.name}自身がこの${slot.name}を食べている、またはこれから食べる様子として書く（眺めるだけ・香りだけの描写にしない）
 ・献立の料理名をすべて並べなくてよい。印象に残った1〜2品を中心にする
 ・この献立にない料理を追加しない`

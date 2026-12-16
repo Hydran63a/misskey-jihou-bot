@@ -123,6 +123,17 @@ function getMoment(now) {
   return null;
 }
 
+// 曜日などで決まっている食事（character.json の mealPlans）。なければ null
+// 例：平日の昼食は、学校の食堂・お弁当・購買のパンのどれか
+// 行事や休日の予定がある日は、そちらを優先するので使わない
+function getMealPlan(now, slotName) {
+  if (getDayPlan(now)) return null;
+
+  return character.mealPlans.find(
+    plan => plan.slot === slotName && matchesWhen(plan.when, now)
+  ) || null;
+}
+
 // プロンプトに渡す文章（行の配列）
 function formatDayPlan(dayPlan, now) {
   if (!dayPlan) return [];
@@ -148,5 +159,6 @@ function formatDayPlan(dayPlan, now) {
 module.exports = {
   getDayPlan,
   getMoment,
+  getMealPlan,
   formatDayPlan
 };

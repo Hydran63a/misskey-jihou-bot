@@ -131,6 +131,27 @@ function validateWhen(when, file, label) {
   }
 }
 
+const MEAL_NAMES = ["朝食", "昼食", "夕食"];
+
+// mealPlans の書き間違いがあれば止める
+function validateMealPlans(mealPlans, dir) {
+  const file = path.join(dir, "character.json");
+
+  for (const plan of mealPlans) {
+    if (!MEAL_NAMES.includes(plan.slot)) {
+      throw new Error(`${file} の mealPlans の slot「${plan.slot}」が不正です（${MEAL_NAMES.join("・")}のどれか）`);
+    }
+
+    validateWhen(plan.when, file, `mealPlans：${plan.slot}`);
+
+    if (!plan.styles?.length || !plan.styles.every(style => style.name && style.menu)) {
+      throw new Error(`${file} の mealPlans「${plan.slot}」の styles には name と menu が必要です（例：{ "name": "学校の食堂", "menu": "カレーや麺類など1〜2品" }）`);
+    }
+  }
+
+  return mealPlans;
+}
+
 // events の書き間違いがあれば止める
 function validateEvents(events, dir) {
   const file = path.join(dir, "character.json");
@@ -195,6 +216,8 @@ function loadCharacter() {
     timeRules: Array.isArray(profile.timeRules) ? profile.timeRules : [],
     // 休日や長期休みの予定（lib/schedule.js）
     dayPlans: validateDayPlans(profile.dayPlans || [], dir),
+    // 曜日などで決まっている食事（例：平日の昼食は学校の食堂かお弁当）
+    mealPlans: validateMealPlans(profile.mealPlans || [], dir),
     // 季節の行事（lib/schedule.js）。行事の日は休日の予定より優先される
     events: validateEvents(profile.events || [], dir),
     fallbacks,

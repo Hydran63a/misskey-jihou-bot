@@ -5,8 +5,9 @@ const { character } = require("../character");
 const { postNote } = require("../lib/misskey");
 const { getTimeBand } = require("../lib/time");
 const {
+  SIMILARITY_THRESHOLD,
   getHistory,
-  findSimilar,
+  findMostSimilar,
   saveHistory
 } = require("../store/history");
 
@@ -41,18 +42,44 @@ function getFallbackMessage(category, hour) {
 }
 
 // 過去の投稿と似ていない文章ができるまで生成する（できなければ null）
-// generator は過去の投稿の配列を受け取り、文章を返す関数
-async function generateUnique(category, generator) {
-  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-    const previousPosts = getHistory(category).map(entry => entry.text);
-    const message = await generator(previousPosts);
+// generator は過去の投稿の配列と、何回目の生成か（1〜）を受け取り、文章を返す関数
+// options.recent   : 比べる・generator に渡す過去の投稿の件数（省略時はすべて）
+// options.threshold: この値以上の類似度なら「似ている」とみなす
+// options.keepBest : true なら、すべて似ていたときに null ではなく一番似ていない案を返す
+async function generateUnique(category, generator, options = {}) {
+  const { recent = Infinity, threshold = SIMILARITY_THRESHOLD, keepBest = false } = options;
+  const previousPosts = getHistory(category).slice(-recent).map(entry => entry.text);
 
-    if (!findSimilar(category, message)) {
+  let best = null;
+
+  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+    let message;
+
+    try {
+      message = await generator(previousPosts, attempt);
+    } catch (error) {
+      // 作り直しの途中でAPIエラーになっても、できている案があればそれを使う
+      if (keepBest && best) break;
+      throw error;
+    }
+
+    const { score, entry } = findMostSimilar(category, message, recent);
+
+    if (score < threshold) {
       console.log(`${category}: 重複チェックOK`);
       return message;
     }
 
-    console.log(`${category}: 類似投稿を検出（${attempt}/${MAX_RETRIES}）`);
+    console.log(`${category}: 類似投稿を検出（${attempt}/${MAX_RETRIES}、類似度 ${score.toFixed(3)}）`);
+    console.log(`  生成文: ${message}`);
+    console.log(`  履歴  : ${entry.text}`);
+
+    if (!best || score < best.score) best = { message, score };
+  }
+
+  if (keepBest && best) {
+    console.log(`${category}: 一番似ていない案を使います（類似度 ${best.score.toFixed(3)}）`);
+    return best.message;
   }
 
   console.error(`${category}: 重複を回避できませんでした`);
